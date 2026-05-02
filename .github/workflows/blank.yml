@@ -1,0 +1,52 @@
+name: Tailscale SSH (Linux)
+
+on: workflow_dispatch
+
+jobs:
+  ssh-session:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Install Tailscale
+        run: curl -fsSL https://tailscale.com/install.sh | sh
+
+      - name: Establish Tailscale Connection
+        run: |
+          sudo tailscale up --authkey=${{ secrets.TAILSCALE_AUTH_KEY }} --hostname=gh-runner-linux-${{ github.run_id }}
+          
+          TS_IP=$(tailscale ip -4)
+          if [ -z "$TS_IP" ]; then
+            echo "Tailscale IP not assigned. Exiting."
+            exit 1
+          fi
+          echo "TAILSCALE_IP=$TS_IP" >> $GITHUB_ENV
+
+      - name: Configure SSH and User
+        run: |
+          USER_NAME="linuxadmin"
+          USER_PASS="LinuxRunner@GitHub2026!"
+          
+          sudo useradd -m -s /bin/bash $USER_NAME
+          echo "$USER_NAME:$USER_PASS" | sudo chpasswd
+          sudo usermod -aG sudo $USER_NAME
+          
+          sudo sed -i 's/#PasswordAuthentication yes/PasswordAuthentication yes/' /etc/ssh/sshd_config
+          sudo sed -i 's/PasswordAuthentication no/PasswordAuthentication yes/' /etc/ssh/sshd_config
+          sudo sed -i 's/KbdInteractiveAuthentication no/KbdInteractiveAuthentication yes/' /etc/ssh/sshd_config || true
+          
+          sudo systemctl restart ssh || sudo systemctl restart sshd
+          
+          echo "SSH_USER=$USER_NAME" >> $GITHUB_ENV
+          echo "SSH_PASS=$USER_PASS" >> $GITHUB_ENV
+
+      - name: Maintain Connection
+        run: |
+          echo -e "\n=== SSH ACCESS ==="
+          echo "Command:  ssh $SSH_USER@$TAILSCALE_IP"
+          echo "Password: $SSH_PASS"
+          echo -e "==================\n"
+          
+          while true; do
+              echo "[$(date)] SSH Active - Cancel workflow to terminate"
+              sleep 300
+          done
